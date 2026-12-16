@@ -22,18 +22,12 @@ let dodgeTimer = null;
 let countdownInterval = null;
 let playerHP = 100;
 let visited = new Set();
-let relicsFound = new Set();
 let restedAt = new Set();
 let blazeDefeated = false;
 let swordLooting = false;
 let flintSteelCrafted = false;
 let activeBossKind = "husk";
 const REQUIRED_EXPLORATION = 18;
-const RELIC_SITES = {
-  0: { name: "Mesa Sun Relic", description: "A warm golden shard etched with a sun symbol." },
-  6: { name: "Mansion Moon Relic", description: "A cold silver shard hidden beneath an illager banner." },
-  22: { name: "Vault Star Relic", description: "A star-shaped crystal sealed inside an ancient stronghold chest." }
-};
 
 // ==========================================
 // AUDIO + CRITICAL HITS (all sounds are synthesised, no audio files needed)
@@ -317,7 +311,6 @@ function initGame() {
   dragonDefeated = false;
   huskDodgeCount = 0;
   visited = new Set([locationNum]);
-  relicsFound = new Set();
   restedAt = new Set();
   blazeDefeated = false;
   swordLooting = false;
@@ -671,7 +664,9 @@ function showLocation() {
   }
 
   outputText("<b>" + currentLocation.name + "</b>");
-  outputText(currentLocation.description.replace(/\n/g, "<br>"));
+  outputText('<span style="font-size:0.93em; line-height:1.35;">' +
+    currentLocation.description.replace(/\n/g, "<br>") +
+    '</span>');
 
   if (locationNum === 5 && items[2].location === -2) {
     if (!blacksmithQuestStarted) {
@@ -835,26 +830,8 @@ function enchantSword(itemWord) {
 }
 
 function searchLocation() {
-  const site = RELIC_SITES[locationNum];
-  if (site) {
-    if (relicsFound.has(locationNum)) {
-      outputText("You search carefully, but this place has already given up its relic.");
-    } else {
-      relicsFound.add(locationNum);
-      items.push({ name: site.name, description: site.description, location: -1 });
-      outputText(`<b>SECRET FOUND!</b> You uncover the <b>${site.name}</b>. ${site.description}`);
-      outputText(`<b>Ancient Relics: ${relicsFound.size}/3</b>`);
-    }
-    updateHUD();
-    return;
-  }
   const clues = {
-    1: "The temple floor has scrape marks. The guardian must be protecting something.",
-    5: "The blacksmith mentions three old relics: one in the badlands, one in the mansion, and one in the vault.",
-    13: "You find a pillager patrol log. It warns that the stronghold vault contains a star-shaped crystal.",
-    18: "A note in the library reads: 'Sun, Moon, Star — unite the three to awaken the End.'",
-    19: "The enchanting table hums when you mention the three relics.",
-    22: "A faint star-shaped glimmer shines between the vault's ancient chests. Try SEARCH again."
+    1: "The temple floor has scrape marks. The guardian must be protecting something."
   };
   outputText(clues[locationNum] || "You search the area thoroughly, but find only dust, footprints and ordinary blocks.");
 }
@@ -894,7 +871,7 @@ function showInventory() {
 function showHelp() {
   outputText(`<span style="display:block; font-size:12px; line-height:1.35;">
 <b>HELP</b><br>
-<b>Goal:</b> forge the Diamond Sword, defeat the Husk, collect the Eyes, find all 3 Ancient Relics, explore 18 locations, then defeat the Ender Dragon.<br>
+<b>Goal:</b> forge the Diamond Sword, defeat the Husk, collect the Eyes, prepare for the Nether, explore 18 locations, then defeat the Ender Dragon.<br>
 <b>Move:</b> N, S, E, W<br>
 <b>Commands:</b> N/S/E/W, LOOK, SEARCH, REST, TAKE &lt;item&gt;, READ &lt;item&gt;, GIVE COAL, INVENTORY, QUEST, ATTACK, MUSIC, CRAFT FLINT AND STEEL, ENCHANT LOOTING, ATTACK BLAZE<br>
 <b>Bosses:</b> no typing or Enter, just hit the letters as they appear. Mistakes and timeouts cost 34 HP. At 0 HP you respawn at the Plains. Finish a round super fast for a ⚡ crit (just for show).<br>
@@ -913,7 +890,6 @@ function showQuests() {
     outputText("- <b>Forge Fuel:</b> Find Coal in the Underground Ravine and give it to the Blacksmith.");
   }
 
-  outputText(`- <b>Ancient Relics:</b> ${relicsFound.size}/3 found. Search the Mesa Badlands, Woodland Mansion and Stronghold Vault.`);
   outputText(`- <b>World Explorer:</b> ${visited.size}/${REQUIRED_EXPLORATION} unique locations visited.`);
   outputText(`- <b>Nether Preparation:</b> ${flintSteelCrafted ? "Flint and Steel crafted" : "Find Flint at Riverbank and Iron Ingot in Underground Ravine; craft at Blacksmith"}.`);
   outputText(`- <b>Looting Enchantment:</b> ${swordLooting ? "Diamond Sword enchanted" : "Defeat Husk, collect Ender Pearls, then ENCHANT LOOTING in Enchanting Room"}.`);
@@ -925,7 +901,7 @@ function showQuests() {
     outputText("- <b>The Ender Secret:</b> Guardian defeated. Collect the Eyes Of Ender in the Sand Temple.");
   } else {
     outputText("- <b>The Ender Secret:</b> COMPLETE — Eyes Of Ender obtained.");
-    outputText(dragonDefeated ? "- <b>Ender Dragon:</b> COMPLETE — the End is saved!" : "- <b>Ender Dragon:</b> Find all 3 Ancient Relics, explore 18 locations, then defeat the final boss.");
+    outputText(dragonDefeated ? "- <b>Ender Dragon:</b> COMPLETE — the End is saved!" : "- <b>Ender Dragon:</b> Explore 18 locations, then defeat the final boss.");
   }
 }
 
@@ -1016,10 +992,6 @@ function startDragonFight() {
   }
   if (!items.some(item => item.name === "Blaze Rod" && item.location === -1)) {
     outputText("The End Portal needs a charged Blaze Rod. Defeat the Nether Blazes and TAKE BLAZE ROD before entering the Eye Room.");
-    return;
-  }
-  if (relicsFound.size < 3) {
-    outputText(`<b>THE END PORTAL REJECTS YOU!</b> The portal needs all three Ancient Relics. You have ${relicsFound.size}/3. Search the Mesa Badlands, Woodland Mansion and Stronghold Vault.`);
     return;
   }
   if (visited.size < REQUIRED_EXPLORATION) {
@@ -1699,8 +1671,9 @@ function updateHUD() {
   const grid = document.getElementById("minimap-grid");
   if (!grid) return;
 
-  const CELL_W = 64;
-  const CELL_H = 38;
+  // Slightly smaller cells keep the minimap readable while giving the game text more room.
+  const CELL_W = 60;
+  const CELL_H = 36;
 
   grid.innerHTML = "";
   grid.style.display = "grid";
@@ -1842,7 +1815,7 @@ function createHUD() {
   if (!document.getElementById("minimap-grid")) {
     const mapBox = document.createElement("div");
     mapBox.id = "minimap-hud";
-    mapBox.style.cssText = "position:fixed; top:12px; right:12px; background:#1e1e1e; color:#fff; border:2px solid #555; padding:8px 10px; font-family:sans-serif; border-radius:6px; z-index:999; box-shadow:0 4px 10px rgba(0,0,0,0.4);";
+    mapBox.style.cssText = "position:fixed; top:12px; right:12px; background:#1e1e1e; color:#fff; border:2px solid #555; padding:7px 8px; font-family:sans-serif; border-radius:6px; z-index:999; box-shadow:0 4px 10px rgba(0,0,0,0.4);";
     mapBox.innerHTML = `
       <div style="font-weight:bold; margin-bottom:6px; font-size:12px; letter-spacing:1px;">MAP</div>
       <div id="minimap-grid"></div>
