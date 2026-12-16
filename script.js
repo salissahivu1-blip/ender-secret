@@ -22,6 +22,14 @@ let dodgeTimer = null;
 let countdownInterval = null;
 let playerHP = 100;
 let visited = new Set();
+let relicsFound = new Set();
+let restedAt = new Set();
+const REQUIRED_EXPLORATION = 18;
+const RELIC_SITES = {
+  0: { name: "Mesa Sun Relic", description: "A warm golden shard etched with a sun symbol." },
+  6: { name: "Mansion Moon Relic", description: "A cold silver shard hidden beneath an illager banner." },
+  22: { name: "Vault Star Relic", description: "A star-shaped crystal sealed inside an ancient stronghold chest." }
+};
 
 // ==========================================
 // AUDIO + CRITICAL HITS (all sounds are synthesised, no audio files needed)
@@ -30,7 +38,8 @@ let visited = new Set();
 // ==========================================
 let audioCtx = null;
 let musicBus = null;
-let musicOn = true;
+let musicOn = false;
+let musicVolume = 0.6;
 let musicTimer = null;
 
 const SCALE_BRIGHT = [0, 2, 4, 7, 9, 12, 14, 16];  // calm major pentatonic
@@ -64,7 +73,7 @@ function initAudio() {
 
   // Soft echo so single notes ring out like a piano in a big quiet room.
   musicBus = audioCtx.createGain();
-  musicBus.gain.value = 0.6;
+  musicBus.gain.value = musicVolume;
   const echo = audioCtx.createDelay(1.0);
   echo.delayTime.value = 0.42;
   const feedback = audioCtx.createGain();
@@ -139,9 +148,16 @@ function startMusic() {
 }
 
 function setMusic(on) {
-  musicOn = on;
-  initAudio();
-  outputText(on ? "Music <b>on</b>." : "Music <b>off</b>.");
+  musicOn = Boolean(on);
+  if (musicOn) {
+    initAudio();
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+  const status = document.getElementById("music-status");
+  if (status) status.textContent = musicOn ? "ON" : "OFF";
+  const toggle = document.getElementById("music-toggle");
+  if (toggle) toggle.textContent = musicOn ? "♫ Music: ON" : "♫ Music: OFF";
+  if (output) outputText(musicOn ? "Music <b>on</b>." : "Music <b>off</b>.");
 }
 
 // Short, low "oof": a falling buzz plus a noise thump.
@@ -292,6 +308,8 @@ function initGame() {
   dragonDefeated = false;
   huskDodgeCount = 0;
   visited = new Set([locationNum]);
+  relicsFound = new Set();
+  restedAt = new Set();
   clearTimeout(dodgeTimer);
   clearInterval(countdownInterval);
   clearTimeout(roundPauseTimer);
@@ -542,6 +560,17 @@ function oneWordCommands(commandWord) {
     case "MUSIC":
       setMusic(!musicOn);
       return true;
+    case "SEARCH":
+    case "SCOUT":
+      searchLocation();
+      return true;
+    case "REST":
+    case "SLEEP":
+      restPlayer();
+      return true;
+    case "MAP":
+      outputText("Your minimap is in the top-right corner. Explore new rooms to reveal progress.");
+      return true;
     case "HELP":
     case "H":
     case "?":
@@ -559,6 +588,10 @@ function twoWordCommands(firstWord, secondWord) {
     case "MUSIC":
       if (secondWord !== "ON" && secondWord !== "OFF") return false;
       setMusic(secondWord === "ON");
+      return true;
+    case "SEARCH":
+    case "SCOUT":
+      searchLocation();
       return true;
     case "TAKE":
     case "GET":
@@ -712,6 +745,52 @@ function giveItem(itemWord) {
   updateHUD();
 }
 
+function searchLocation() {
+  const site = RELIC_SITES[locationNum];
+  if (site) {
+    if (relicsFound.has(locationNum)) {
+      outputText("You search carefully, but this place has already given up its relic.");
+    } else {
+      relicsFound.add(locationNum);
+      items.push({ name: site.name, description: site.description, location: -1 });
+      outputText(`<b>SECRET FOUND!</b> You uncover the <b>${site.name}</b>. ${site.description}`);
+      outputText(`<b>Ancient Relics: ${relicsFound.size}/3</b>`);
+    }
+    updateHUD();
+    return;
+  }
+  const clues = {
+    1: "The temple floor has scrape marks. The guardian must be protecting something.",
+    5: "The blacksmith mentions three old relics: one in the badlands, one in the mansion, and one in the vault.",
+    13: "You find a pillager patrol log. It warns that the stronghold vault contains a star-shaped crystal.",
+    18: "A note in the library reads: 'Sun, Moon, Star — unite the three to awaken the End.'",
+    19: "The enchanting table hums when you mention the three relics.",
+    22: "A faint star-shaped glimmer shines between the vault's ancient chests. Try SEARCH again."
+  };
+  outputText(clues[locationNum] || "You search the area thoroughly, but find only dust, footprints and ordinary blocks.");
+}
+
+function restPlayer() {
+  const safePlaces = [3, 9, 14, 15, 10];
+  if (!safePlaces.includes(locationNum)) {
+    outputText("This place is too dangerous to rest. Find the Oasis, Riverbank, Village or Plains.");
+    return;
+  }
+  if (restedAt.has(locationNum)) {
+    outputText("You have already rested at this safe place. Find another shelter to recover more health.");
+    return;
+  }
+  if (playerHP >= 100) {
+    outputText("You are already at full health.");
+    return;
+  }
+  const before = playerHP;
+  playerHP = Math.min(100, playerHP + 35);
+  restedAt.add(locationNum);
+  outputText(`<b>You rest at ${locations[locationNum].name}.</b> You recover ${playerHP - before} HP. (${playerHP}/100)`);
+  updateHUD();
+}
+
 function showInventory() {
   outputText("<b>--- INVENTORY ---</b>");
   const inventory = items.filter(item => item.location === -1);
@@ -726,9 +805,9 @@ function showInventory() {
 function showHelp() {
   outputText(`<span style="display:block; font-size:12px; line-height:1.35;">
 <b>HELP</b><br>
-<b>Goal:</b> find the Eyes Of Ender, then beat the Ender Dragon in the Eye Room.<br>
+<b>Goal:</b> forge the Diamond Sword, defeat the Husk, collect the Eyes, find all 3 Ancient Relics, explore 18 locations, then defeat the Ender Dragon.<br>
 <b>Move:</b> N, S, E, W<br>
-<b>Commands:</b> LOOK, TAKE &lt;item&gt;, READ &lt;item&gt;, GIVE COAL, INVENTORY, QUEST, ATTACK, MUSIC<br>
+<b>Commands:</b> N/S/E/W, LOOK, SEARCH, REST, TAKE &lt;item&gt;, READ &lt;item&gt;, GIVE COAL, INVENTORY, QUEST, ATTACK, MUSIC<br>
 <b>Bosses:</b> no typing or Enter, just hit the letters as they appear. Mistakes and timeouts cost 34 HP. At 0 HP you respawn at the Plains. Finish a round super fast for a ⚡ crit (just for show).<br>
 <b>Stuck?</b> Type Q. Silly commands may have secrets.
 </span>`);
@@ -745,13 +824,16 @@ function showQuests() {
     outputText("- <b>Forge Fuel:</b> Find Coal in the Underground Ravine and give it to the Blacksmith.");
   }
 
+  outputText(`- <b>Ancient Relics:</b> ${relicsFound.size}/3 found. Search the Mesa Badlands, Woodland Mansion and Stronghold Vault.`);
+  outputText(`- <b>World Explorer:</b> ${visited.size}/${REQUIRED_EXPLORATION} unique locations visited.`);
+
   if (!huskDefeated) {
     outputText("- <b>The Ender Secret:</b> Read the Ancient Book in the Library, then defeat the Desert Husk Guardian.");
   } else if (items[1].location !== -1) {
     outputText("- <b>The Ender Secret:</b> Guardian defeated. Collect the Eyes Of Ender in the Sand Temple.");
   } else {
     outputText("- <b>The Ender Secret:</b> COMPLETE — Eyes Of Ender obtained.");
-    outputText(dragonDefeated ? "- <b>Ender Dragon:</b> COMPLETE — the End is saved!" : "- <b>Ender Dragon:</b> Travel to the Eye Room and defeat the final boss.");
+    outputText(dragonDefeated ? "- <b>Ender Dragon:</b> COMPLETE — the End is saved!" : "- <b>Ender Dragon:</b> Find all 3 Ancient Relics, explore 18 locations, then defeat the final boss.");
   }
 }
 
@@ -812,6 +894,14 @@ function startDragonFight() {
 
   if (items[2].location !== -1) {
     outputText("You need your Diamond Sword before challenging the Ender Dragon.");
+    return;
+  }
+  if (relicsFound.size < 3) {
+    outputText(`<b>THE END PORTAL REJECTS YOU!</b> The portal needs all three Ancient Relics. You have ${relicsFound.size}/3. Search the Mesa Badlands, Woodland Mansion and Stronghold Vault.`);
+    return;
+  }
+  if (visited.size < REQUIRED_EXPLORATION) {
+    outputText(`<b>THE STRONGHOLD REMAINS DORMANT!</b> Explore ${REQUIRED_EXPLORATION} different locations first. Progress: ${visited.size}/${REQUIRED_EXPLORATION}.`);
     return;
   }
 
@@ -940,8 +1030,8 @@ function triggerNextDodge() {
   const fightingDragon = dragonFightActive;
 
   // Husk gets progressively harder.
-  const huskTimes = [5000, 4000, 3000, 2000];
-  const huskLengths = [1, 2, 3, 4];
+  const huskTimes = [4200, 3400, 2700, 2100];
+  const huskLengths = [2, 3, 4, 5];
 
   // Dragon challenge is separate.
   const dragonTimes = [3500, 3000, 2500];
@@ -1092,9 +1182,9 @@ function handleBossKey(letter) {
 //   Phase 2 = MASH   (spam the key to charge your sword)
 // ==========================================
 
-const DRAGON_MAX_HP = 100;
-const DRAGON_HIT = 17;            // damage per cleared attack (6 attacks = dead dragon)
-const DRAGON_ROUNDS_PER_PHASE = 3;
+const DRAGON_MAX_HP = 104;
+const DRAGON_HIT = 13;            // 8 successful attacks defeat the dragon
+const DRAGON_ROUNDS_PER_PHASE = 4;
 
 let dragonHP = 100;
 let dragonPhase = 1;              // 1 = memory, 2 = mash
@@ -1178,9 +1268,9 @@ function dragonNextAttack() {
 
 // ---------- PHASE 1: MEMORY ----------
 function startMemoryRound() {
-  const lengths = [3, 4, 5];
-  const showTimes = [1800, 2200, 2600];     // how long the letters stay visible
-  const recallTimes = [5000, 6000, 7000];   // how long you have to hit them afterwards
+  const lengths = [4, 5, 6, 7];
+  const showTimes = [1700, 1900, 2100, 2300];
+  const recallTimes = [5600, 6200, 6800, 7400];
   const r = dragonRound;
 
   dragonSequence = generateRandomLetters(lengths[r]);
@@ -1213,8 +1303,8 @@ function startMemoryRound() {
 
 // ---------- PHASE 2: MASH ----------
 function startMashRound() {
-  const targets = [12, 18, 24];             // key presses needed
-  const times = [3500, 4000, 4500];
+  const targets = [16, 20, 24, 28];
+  const times = [3800, 4200, 4600, 5000];
   const r = dragonRound;
 
   dragonSequence = generateRandomLetters(1);
@@ -1520,6 +1610,51 @@ function updateHUD() {
   });
 }
 
+function createMusicPopup() {
+  if (document.getElementById("music-popup")) return;
+  const overlay = document.createElement("div");
+  overlay.id = "music-popup";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;z-index:100000;font-family:monospace;padding:16px;box-sizing:border-box;";
+  overlay.innerHTML = `
+    <section role="dialog" aria-modal="true" aria-labelledby="music-title" style="position:relative;width:390px;max-width:100%;background:#20231f;color:#f5f5ed;border:3px solid #4b8a50;border-radius:12px;padding:28px;box-shadow:0 12px 45px #000;text-align:center;box-sizing:border-box;">
+      <button id="music-close" aria-label="Close music popup" style="position:absolute;right:10px;top:8px;background:#3a3a3a;color:white;border:1px solid #777;border-radius:5px;font-size:24px;cursor:pointer;width:36px;height:36px;">×</button>
+      <div style="font-size:42px;margin:8px;">♫</div>
+      <h2 id="music-title" style="margin:8px 0 12px;">MINECRAFT ADVENTURE</h2>
+      <p style="line-height:1.5;color:#d4ddcf;">Would you like original background music while you explore?</p>
+      <button id="music-play" style="width:100%;padding:14px;background:#27ae60;color:white;border:2px solid #8cffaa;border-radius:6px;font-weight:bold;font-size:16px;cursor:pointer;">▶ PLAY MUSIC</button>
+      <div style="margin-top:14px;text-align:left;font-size:12px;color:#ddd;">VOLUME <span id="music-volume-label">60%</span>
+        <input id="music-volume" type="range" min="0" max="100" value="60" style="width:100%;accent-color:#2ecc71;">
+      </div>
+      <button id="music-skip" style="margin-top:12px;background:transparent;color:#ddd;border:0;text-decoration:underline;cursor:pointer;font:inherit;font-size:12px;">Continue without music</button>
+    </section>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  document.getElementById("music-play").addEventListener("click", () => { setMusic(true); close(); });
+  document.getElementById("music-skip").addEventListener("click", close);
+  document.getElementById("music-close").addEventListener("click", close);
+  overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
+  const slider = document.getElementById("music-volume");
+  slider.addEventListener("input", () => {
+    const value = Number(slider.value);
+    musicVolume = value / 100;
+    document.getElementById("music-volume-label").textContent = value + "%";
+    if (musicBus && audioCtx) musicBus.gain.setTargetAtTime(musicVolume, audioCtx.currentTime, 0.04);
+  });
+}
+
+function createMusicControls() {
+  if (document.getElementById("music-controls")) return;
+  const controls = document.createElement("div");
+  controls.id = "music-controls";
+  controls.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:998;font-family:sans-serif;display:flex;gap:6px;align-items:center;";
+  controls.innerHTML = `<button id="music-toggle" style="background:#202020;color:white;border:1px solid #777;border-radius:6px;padding:9px 12px;cursor:pointer;">♫ Music: OFF</button><button id="music-settings" aria-label="Music settings" title="Music settings" style="background:#202020;color:white;border:1px solid #777;border-radius:6px;padding:9px 12px;cursor:pointer;">⚙</button>`;
+  document.body.appendChild(controls);
+  document.getElementById("music-toggle").addEventListener("click", () => setMusic(!musicOn));
+  document.getElementById("music-settings").addEventListener("click", () => {
+    if (!document.getElementById("music-popup")) createMusicPopup();
+  });
+}
+
 function createHUD() {
   // Pop-in animation for the boss letter tiles
   if (!document.getElementById("boss-style")) {
@@ -1584,6 +1719,9 @@ function createHUD() {
     `;
     document.body.appendChild(mapBox);
   }
+
+  createMusicControls();
+  createMusicPopup();
 }
 
 // Start the game after the HTML page has loaded.
