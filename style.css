@@ -1,0 +1,38 @@
+body {
+  background-color: #f5f2e9;
+  margin: 20px;
+  font-family: Consolas, "Courier New", monospace;
+}
+
+#gridBox {
+  display: grid;
+  grid-template-rows: 1fr auto; /* output takes the space, input sits underneath */
+  height: 90vh;
+  padding: 10px;
+  background-color: #fffdf7;
+  border: 2px solid #2e6b30;
+  border-radius: 18px;
+}
+
+#output {
+  overflow-y: scroll;
+  padding: 10px;
+  color: #222222;
+  font-size: 20px;
+  line-height: 1.5;
+  border-bottom: 2px solid #2e6b30;
+}
+
+/* space between each line of output */
+#output p {
+  margin: 6px 0;
+}
+
+#input {
+  margin-top: 10px;
+  padding: 10px;
+  font-family: inherit;
+  font-size: 20px;
+  border: 2px solid #2e6b30;
+  outline: none;
+}
