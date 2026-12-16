@@ -24,6 +24,10 @@ let playerHP = 100;
 let visited = new Set();
 let relicsFound = new Set();
 let restedAt = new Set();
+let blazeDefeated = false;
+let swordLooting = false;
+let flintSteelCrafted = false;
+let activeBossKind = "husk";
 const REQUIRED_EXPLORATION = 18;
 const RELIC_SITES = {
   0: { name: "Mesa Sun Relic", description: "A warm golden shard etched with a sun symbol." },
@@ -249,7 +253,7 @@ function initGame() {
     { name: "Dark Forest", description: "Thick canopies of dark-oak trees and giant red mushrooms block out almost all daylight, making hostile mobs lurk in the shadows. The trunks are so wide and so close together that the forest feels like a maze of black pillars. Branches creak overhead and the air is damp and heavy with the smell of rotting leaves. Every rustle in the undergrowth makes you grip your sword a little tighter.", exits: "E" },
     { name: "Pillager Outpost", description: "A tall dark-oak and cobblestone watchtower flying ominous banners, surrounded by wooden target dummies and caged iron golems. Crossbow bolts are scattered across the trampled grass and the cages rattle faintly whenever the wind blows. The banners snap above you, and you can feel unseen eyes watching from the tower's arrow slits. Wisely, you decide not to hang around.", exits: "NEW" },
     { name: "Village", description: "Cobblestone paths wind between cosy oak-and-cobblestone cottages, wheat farms, and busy villagers trading beside a bell. Smoke curls from chimneys, farmers tend neat rows of carrots and wheat, and a cat naps on a sunny windowsill. The villagers shuffle past in their robes, muttering 'Hrmm' to each other. It is about as peaceful as a Minecraft settlement ever gets.", exits: "NESW" },
-    { name: "Village Square", description: "A bustling cobblestone market square centered around a deep stone well, overflowing hay bales, and colourful merchant stalls. Villagers haggle over emeralds, a farmer wheels a barrow of pumpkins past, and children run in circles around the well. Banners in cheerful reds and blues hang between the stalls, and the smell of fresh bread drifts from a nearby bakery. It is loud, warm, and wonderfully alive.", exits: "NW" },
+    { name: "Nether Wastes", description: "A jagged crimson landscape stretches beneath a blood-red sky. Lava seas glow between blackstone ridges, ash drifts through the air, and distant ghasts cry across the abyss. A ruined portal stands at the edge of a basalt shelf. Blazes circle a fortress-like tower nearby. You can only enter this realm after lighting the portal with Flint and Steel.", exits: "NW" },
 
     { name: "Stronghold Entrance", description: "Cracked, mossy stone bricks descend deep underground where iron-barred torches flicker against damp cavern walls. A cold draught drifts up the stairwell and the sound of dripping water echoes from far below. Cobwebs stretch across the corners, and some of the bricks look suspiciously like they are watching you. The deeper you go, the more it feels like the whole structure is slowly closing around you.", exits: "ES" },
     { name: "Stronghold Corridor", description: "A winding subterranean stone-brick hallway lined with rusted iron doors, cobwebs, and the faint scuttling of silverfish. Torches burn at uneven intervals, throwing long shadows that twitch whenever you move. Some of the bricks are mossy and cracked, and every so often one wiggles slightly, as if something is nesting inside. The air is stale, cold, and very, very quiet.", exits: "ESW" },
@@ -296,7 +300,12 @@ function initGame() {
       name: "Coal",
       description: "A chunk of high-grade black coal mined from the deep ravine—perfect for a Blacksmith's furnace.",
       location: 23
-    }
+    },
+    { name: "Ender Pearls", description: "Three shimmering pearls dropped by the Desert Husk Guardian. Their teleportation magic can power a rare enchantment.", location: -2 },
+    { name: "Flint", description: "A sharp piece of flint found among the gravel on the Riverbank.", location: 9 },
+    { name: "Iron Ingot", description: "A refined iron ingot recovered from an ore cache in the Underground Ravine.", location: 23 },
+    { name: "Flint and Steel", description: "A sturdy striker forged by the Blacksmith. It can ignite the ruined Nether portal.", location: -2 },
+    { name: "Blaze Rod", description: "A blazing rod taken from a defeated Nether Blaze. It pulses with intense heat.", location: -2 }
   ];
 
   locationNum = 10;
@@ -310,6 +319,10 @@ function initGame() {
   visited = new Set([locationNum]);
   relicsFound = new Set();
   restedAt = new Set();
+  blazeDefeated = false;
+  swordLooting = false;
+  flintSteelCrafted = false;
+  activeBossKind = "husk";
   clearTimeout(dodgeTimer);
   clearInterval(countdownInterval);
   clearTimeout(roundPauseTimer);
@@ -441,7 +454,7 @@ addEgg(["CREEPER"], "<i>Ssssss...</i> Nothing explodes. <b>Yet.</b>");
 addEgg(["DIG DOWN", "DIG STRAIGHT DOWN", "DIG"], "<b>NEVER dig straight down!</b> Every miner knows that. You stay above ground, safe from lava.");
 addEgg(["PUNCH TREE", "PUNCH A TREE", "CHOP TREE"], "You punch the tree for a full minute. You gain nothing but sore knuckles and a feeling of deep nostalgia.");
 addEgg(["HEROBRINE", "SAY HEROBRINE"], "The forest goes completely silent. Two white eyes watch you from between the trees. Then they are gone. <i>You really should not have said that.</i>");
-addEgg(["NETHER", "GO TO THE NETHER"], "That is a different game. Finish this one first.");
+addEgg(["NETHER", "GO TO THE NETHER"], () => flintSteelCrafted ? "The Nether portal is ready. Travel to the Nether Wastes!" : "The Nether awaits. Find Flint at the Riverbank and an Iron Ingot in the Underground Ravine, then craft Flint and Steel at the Blacksmith.");
 addEgg(["CHEAT", "GODMODE", "IDDQD"], "Cheats are off. <i>(Nice try.)</i>");
 addEgg(["PLAY MINECRAFT"], "You are already playing Minecraft. It is like Inception, but with more cows.");
 
@@ -607,11 +620,17 @@ function twoWordCommands(firstWord, secondWord) {
     case "USE":
       giveItem(secondWord);
       return true;
+    case "CRAFT":
+      craftItem(secondWord);
+      return true;
+    case "ENCHANT":
+      enchantSword(secondWord);
+      return true;
     case "ATTACK":
     case "KILL":
     case "FIGHT":
     case "SLAY":
-      if (["HUSK", "GUARDIAN", "MOB", "DRAGON", "ENDER"].some(name => secondWord.includes(name))) {
+      if (["HUSK", "GUARDIAN", "MOB", "BLAZE", "DRAGON", "ENDER"].some(name => secondWord.includes(name))) {
         startCurrentBossFight();
       } else {
         outputText("There is no " + escapeHTML(secondWord) + " to attack here.");
@@ -629,11 +648,16 @@ function movePlayer(direction) {
     return;
   }
 
-  if (direction === "N") locationNum -= MAPWIDTH;
-  if (direction === "S") locationNum += MAPWIDTH;
-  if (direction === "E") locationNum += 1;
-  if (direction === "W") locationNum -= 1;
-
+  let destination = locationNum;
+  if (direction === "N") destination -= MAPWIDTH;
+  if (direction === "S") destination += MAPWIDTH;
+  if (direction === "E") destination += 1;
+  if (direction === "W") destination -= 1;
+  if (destination === 15 && !flintSteelCrafted) {
+    outputText("A ruined portal blocks the way to the Nether. Find Flint on the Riverbank and an Iron Ingot in the Underground Ravine, then ask the Blacksmith to CRAFT FLINT AND STEEL.");
+    return;
+  }
+  locationNum = destination;
   visited.add(locationNum);
   showLocation();
   updateHUD();
@@ -663,6 +687,16 @@ function showLocation() {
 
   if (locationNum === 1 && !huskDefeated) {
     outputText("<b>WARNING:</b> A fierce <b>Desert Husk Guardian</b> protects the Eyes of Ender! Type <b>ATTACK</b> to begin the letter-dodging challenge.");
+  }
+
+  if (locationNum === 19) {
+    if (!swordLooting) outputText("The enchanting table can add <b>Looting</b> to your Diamond Sword. Type <b>ENCHANT LOOTING</b> here. It requires your Diamond Sword and 2 Ender Pearls.");
+    else outputText("Your Diamond Sword glows purple: <b>Looting I</b> is active. Blazes in the Nether can now be defeated.");
+  }
+
+  if (locationNum === 15) {
+    if (!blazeDefeated) outputText("<b>NETHER FORTRESS:</b> Blazes swirl above the fortress bridge. You need a Diamond Sword enchanted with <b>Looting</b>. Type <b>ATTACK BLAZE</b> to fight.");
+    else outputText("The fortress is quiet. The Blaze Rod is yours; return to the Eye Room when your other objectives are complete.");
   }
 
   if (locationNum === 20) {
@@ -718,7 +752,10 @@ function takeItem(itemWord) {
     outputText("<b>DANGER!</b> The Desert Husk Guardian blocks the altar. Defeat it first (type <b>ATTACK</b>).");
     return;
   }
-
+  if (foundItem.name === "Flint and Steel" && !flintSteelCrafted) {
+    outputText("The Blacksmith must craft this for you. Bring Flint and an Iron Ingot to the Blacksmith and type CRAFT FLINT AND STEEL.");
+    return;
+  }
   foundItem.location = -1;
   outputText("You picked up the <b>" + foundItem.name + "</b>!");
 }
@@ -742,6 +779,58 @@ function giveItem(itemWord) {
   items[3].location = -2;
   items[2].location = -1;
   outputText("<b>QUEST COMPLETE!</b> You give the Coal to the Blacksmith. The forge roars to life and he rewards you with a <b>Diamond Sword</b>!");
+  updateHUD();
+}
+
+function craftItem(itemWord) {
+  if (!itemWord.includes("FLINT") || !itemWord.includes("STEEL")) {
+    outputText("You can craft Flint and Steel at the Blacksmith. Try CRAFT FLINT AND STEEL.");
+    return;
+  }
+  if (locationNum !== 5) {
+    outputText("You need the Blacksmith's forge to craft Flint and Steel.");
+    return;
+  }
+  const flint = items.find(item => item.name === "Flint");
+  const iron = items.find(item => item.name === "Iron Ingot");
+  if (!flint || flint.location !== -1 || !iron || iron.location !== -1) {
+    outputText("Missing materials: bring <b>Flint</b> from the Riverbank and an <b>Iron Ingot</b> from the Underground Ravine.");
+    return;
+  }
+  flint.location = -2;
+  iron.location = -2;
+  const tool = items.find(item => item.name === "Flint and Steel");
+  tool.location = -1;
+  flintSteelCrafted = true;
+  outputText("<b>CRAFTING COMPLETE!</b> The Blacksmith combines your Flint and Iron Ingot into <b>Flint and Steel</b>. The Nether portal can now be entered.");
+  updateHUD();
+}
+
+function enchantSword(itemWord) {
+  if (!itemWord.includes("LOOTING")) {
+    outputText("The enchanting table offers one enchantment for now: <b>ENCHANT LOOTING</b>.");
+    return;
+  }
+  if (locationNum !== 19) {
+    outputText("You must be inside the <b>Enchanting Room</b> to enchant your sword.");
+    return;
+  }
+  if (!items.some(item => item.name === "Diamond Sword" && item.location === -1)) {
+    outputText("You need your Diamond Sword before enchanting it.");
+    return;
+  }
+  if (swordLooting) {
+    outputText("Your Diamond Sword already has <b>Looting I</b>.");
+    return;
+  }
+  const pearls = items.find(item => item.name === "Ender Pearls");
+  if (!pearls || pearls.location !== -1) {
+    outputText("The enchantment needs <b>2 Ender Pearls</b> from the Desert Husk Guardian. Defeat it and TAKE ENDER PEARLS first.");
+    return;
+  }
+  pearls.location = -2;
+  swordLooting = true;
+  outputText("<b>ENCHANTMENT SUCCESSFUL!</b> Two Ender Pearls dissolve into purple sparks. Your Diamond Sword gains <b>LOOTING I</b> — now you can damage the Nether Blazes!");
   updateHUD();
 }
 
@@ -807,7 +896,7 @@ function showHelp() {
 <b>HELP</b><br>
 <b>Goal:</b> forge the Diamond Sword, defeat the Husk, collect the Eyes, find all 3 Ancient Relics, explore 18 locations, then defeat the Ender Dragon.<br>
 <b>Move:</b> N, S, E, W<br>
-<b>Commands:</b> N/S/E/W, LOOK, SEARCH, REST, TAKE &lt;item&gt;, READ &lt;item&gt;, GIVE COAL, INVENTORY, QUEST, ATTACK, MUSIC<br>
+<b>Commands:</b> N/S/E/W, LOOK, SEARCH, REST, TAKE &lt;item&gt;, READ &lt;item&gt;, GIVE COAL, INVENTORY, QUEST, ATTACK, MUSIC, CRAFT FLINT AND STEEL, ENCHANT LOOTING, ATTACK BLAZE<br>
 <b>Bosses:</b> no typing or Enter, just hit the letters as they appear. Mistakes and timeouts cost 34 HP. At 0 HP you respawn at the Plains. Finish a round super fast for a ⚡ crit (just for show).<br>
 <b>Stuck?</b> Type Q. Silly commands may have secrets.
 </span>`);
@@ -826,6 +915,9 @@ function showQuests() {
 
   outputText(`- <b>Ancient Relics:</b> ${relicsFound.size}/3 found. Search the Mesa Badlands, Woodland Mansion and Stronghold Vault.`);
   outputText(`- <b>World Explorer:</b> ${visited.size}/${REQUIRED_EXPLORATION} unique locations visited.`);
+  outputText(`- <b>Nether Preparation:</b> ${flintSteelCrafted ? "Flint and Steel crafted" : "Find Flint at Riverbank and Iron Ingot in Underground Ravine; craft at Blacksmith"}.`);
+  outputText(`- <b>Looting Enchantment:</b> ${swordLooting ? "Diamond Sword enchanted" : "Defeat Husk, collect Ender Pearls, then ENCHANT LOOTING in Enchanting Room"}.`);
+  outputText(`- <b>Nether Blazes:</b> ${blazeDefeated ? "Defeated — Blaze Rod collected" : "Enter Nether Wastes and defeat the Blazes to obtain a Blaze Rod"}.`);
 
   if (!huskDefeated) {
     outputText("- <b>The Ender Secret:</b> Read the Ancient Book in the Library, then defeat the Desert Husk Guardian.");
@@ -845,6 +937,8 @@ function showQuests() {
 function startCurrentBossFight() {
   if (locationNum === 1) {
     startHuskFight();
+  } else if (locationNum === 15) {
+    startBlazeFight();
   } else if (locationNum === 20) {
     startDragonFight();
   } else {
@@ -868,6 +962,7 @@ function startHuskFight() {
     return;
   }
 
+  activeBossKind = "husk";
   huskFightActive = true;
   dragonFightActive = false;
   huskDodgeCount = 0;
@@ -878,6 +973,29 @@ function startHuskFight() {
   outputText("Survive all FOUR rounds to defeat the Guardian!");
   outputText("<b>Hit each letter key as it pops up, in order — no Enter needed!</b> Hit it and it turns green.");
 
+  triggerNextDodge();
+}
+
+function startBlazeFight() {
+  if (blazeDefeated) {
+    outputText("The Nether fortress is clear. You have already claimed its Blaze Rod.");
+    return;
+  }
+  if (!flintSteelCrafted) {
+    outputText("The Nether portal is not lit. Craft Flint and Steel at the Blacksmith first.");
+    return;
+  }
+  if (!swordLooting) {
+    outputText("Your sword lacks <b>Looting</b>. Return to the Enchanting Room and type ENCHANT LOOTING before challenging the Blazes.");
+    return;
+  }
+  activeBossKind = "blaze";
+  huskFightActive = true;
+  dragonFightActive = false;
+  huskDodgeCount = 0;
+  outputText("<br><b>🔥 NETHER FORTRESS — BLAZE SWARM!</b>");
+  outputText("Your Looting-enchanted Diamond Sword crackles with purple energy. Survive FOUR extreme rounds of the Blaze attack!");
+  outputText("Every mistake or timeout costs 34 HP. Hit each letter in order!");
   triggerNextDodge();
 }
 
@@ -894,6 +1012,10 @@ function startDragonFight() {
 
   if (items[2].location !== -1) {
     outputText("You need your Diamond Sword before challenging the Ender Dragon.");
+    return;
+  }
+  if (!items.some(item => item.name === "Blaze Rod" && item.location === -1)) {
+    outputText("The End Portal needs a charged Blaze Rod. Defeat the Nether Blazes and TAKE BLAZE ROD before entering the Eye Room.");
     return;
   }
   if (relicsFound.size < 3) {
@@ -1147,11 +1269,19 @@ function handleBossKey(letter) {
         dragonDefeated = true;
         outputText("<br><b>🏆 THE ENDER DRAGON HAS BEEN DEFEATED!</b>");
         outputText("The End is saved! YOU COMPLETED THE GAME!");
+      } else if (activeBossKind === "blaze") {
+        blazeDefeated = true;
+        const rod = items.find(item => item.name === "Blaze Rod");
+        if (rod) rod.location = locationNum;
+        outputText("<br><b>🏆 THE NETHER BLAZES HAVE BEEN DEFEATED!</b>");
+        outputText("Your Looting sword tears through the final Blaze. A <b>Blaze Rod</b> drops onto the fortress bridge — type TAKE BLAZE ROD.");
       } else {
         huskDefeated = true;
+        const pearls = items.find(item => item.name === "Ender Pearls");
+        if (pearls) pearls.location = locationNum;
         outputText("<br><b>🏆 THE DESERT HUSK GUARDIAN HAS BEEN DEFEATED!</b>");
         outputText("Your Diamond Sword delivers the final blow. The Husk crumbles into sand!");
-        outputText("<b>QUEST COMPLETE!</b> Type <b>TAKE EYES</b> to collect the Eyes Of Ender!");
+        outputText("<b>QUEST COMPLETE!</b> The Husk dropped <b>Ender Pearls</b>! Type <b>TAKE ENDER PEARLS</b>. The Eyes of Ender remain at the altar — type TAKE EYES.");
       }
     }
   } else {
